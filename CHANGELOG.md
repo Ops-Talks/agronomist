@@ -11,6 +11,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [2.1.0] -- 2026-12-21
+
+### Added
+
+- Per-repository resolution failure reporting: unresolved repositories are logged with a reason and listed in a final summary such as `Failed to resolve 1 of 2 repositories: org/repo`.
+- Warnings when an API resolver fails and the command falls back to the `git` resolver.
+- Warnings when the scanner or updater cannot read a file, including the relative path and reason.
+
+### Changed
+
+- `agronomist report` and `agronomist update` now exit `1` when any repository cannot be resolved. Reports and updates for successfully resolved repositories are still written or applied first.
+- GitHub, GitLab, and Bitbucket API clients raise typed errors (`AuthenticationError`, `ResolverError`, `NetworkError`) instead of returning `None` and hiding failures. `None` is now reserved for "no release" and "no tags".
+- `--validate-token` failures propagate as errors instead of being logged and ignored.
+- Error messages are printed without tracebacks by default; `--verbose` includes the Python traceback for caught errors.
+
+### Fixed
+
+- Malformed or unreadable configuration files now raise `ConfigError` with a clean message instead of an unhandled exception.
+- Uncaught CLI errors are reported with a single clean message and exit `1` instead of surfacing a raw traceback.
+
+---
+
 ## [2.0.0] -- 2026-12-21
 
 ### Changed
@@ -304,6 +326,7 @@ _Initial public release. Bumped from pre-release version 0.6.2._
 - GitHub Actions workflow for automated releases on tag push.
 - MkDocs-based documentation site.
 
+[2.1.0]: https://github.com/Ops-Talks/agronomist/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Ops-Talks/agronomist/compare/v1.3.0...v2.0.0
 [1.3.0]: https://github.com/Ops-Talks/agronomist/compare/v1.2.14...v1.3.0
 [1.2.14]: https://github.com/Ops-Talks/agronomist/compare/v1.2.13...v1.2.14
