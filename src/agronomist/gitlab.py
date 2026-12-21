@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from .exceptions import AuthenticationError, NetworkError
+from .exceptions import AuthenticationError, NetworkError, ResolverError
 from .http import build_session
 
 logger = logging.getLogger(__name__)
@@ -118,7 +118,12 @@ class GitLabClient:
                 this request (used for self-hosted GitLab).
 
         Returns:
-            The tag name string, or None on any error.
+            The tag name string, or None when the project has no tags.
+
+        Raises:
+            ResolverError: If the project is not found or not accessible.
+            AuthenticationError: If the token is rejected.
+            NetworkError: If the request fails.
         """
         effective_url = base_url or self.base_url
         url = f"{effective_url}/api/v4/projects/{project_id}/repository/tags"
@@ -134,50 +139,44 @@ class GitLabClient:
                 },  # type: ignore[arg-type]
             )
             if response.status_code == 404:
-                return None
+                raise ResolverError(f"GitLab project {project_id} not found or not accessible")
             if response.status_code == 401:
-                logger.warning(
-                    "GitLab: unauthorized access to %s (401)",
-                    project_id,
-                )
-                return None
+                raise AuthenticationError("GitLab token invalid or expired")
             if response.status_code == 403:
-                logger.warning(
-                    "GitLab: access denied to %s (403)",
-                    project_id,
-                )
-                return None
+                raise AuthenticationError("GitLab token insufficient permissions")
             response.raise_for_status()
             data = response.json()
             if not data:
                 return None
-            return str(data[0].get("name"))
+            name = data[0].get("name")
+            return str(name) if name else None
         except requests.RequestException as exc:
             raise NetworkError(f"Error fetching GitLab tags for {project_id}: {exc}") from exc
 
     def latest_ref(self, repo_url: str) -> str | None:
         """Return the latest tag for a repository URL.
 
-        Extracts the project path from the URL, URL-encodes it,
-        and delegates to :meth:`latest_tag`.
-
         Parameters:
             repo_url: Full HTTPS URL to the GitLab repository.
 
         Returns:
-            The tag name string, or None if unavailable.
+            The tag name string, or None when the project has no tags.
+
+        Raises:
+            ResolverError: If the URL is invalid or the project is not accessible.
+            NetworkError: If the request fails.
         """
+        if not isinstance(repo_url, str):
+            raise ResolverError(f"Invalid GitLab repository URL: {repo_url!r}")
         try:
             parsed = urlparse(repo_url)
-            path = parsed.path.strip("/")
-            if path.endswith(".git"):
-                path = path[:-4]
-            project_id = path.replace("/", "%2F")
-            host_url = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else None
-            return self.latest_tag(
-                project_id,
-                base_url=host_url,
-            )
-        except Exception as e:
-            logger.error("Error processing repo_url for GitLab: %s", e)
-            return None
+        except ValueError as exc:
+            raise ResolverError(f"Invalid GitLab repository URL: {repo_url}") from exc
+        path = parsed.path.strip("/")
+        if path.endswith(".git"):
+            path = path[:-4]
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or not path:
+            raise ResolverError(f"Invalid GitLab repository URL: {repo_url}")
+        project_id = path.replace("/", "%2F")
+        host_url = f"{parsed.scheme}://{parsed.netloc}"
+        return self.latest_tag(project_id, base_url=host_url)

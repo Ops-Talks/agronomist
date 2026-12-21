@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import requests
 
-from .exceptions import AuthenticationError, NetworkError
+from .exceptions import AuthenticationError, NetworkError, ResolverError
 from .http import build_session
 
 logger = logging.getLogger(__name__)
@@ -91,7 +91,11 @@ class GitHubClient:
             repo: Repository in ``owner/name`` format.
 
         Returns:
-            The ``tag_name`` string, or None on any error.
+            The ``tag_name`` string, or None when the repository has no releases.
+
+        Raises:
+            AuthenticationError: If the token is rejected.
+            NetworkError: If the request fails.
         """
         url = f"{self.base_url}/repos/{repo}/releases/latest"
         try:
@@ -103,17 +107,13 @@ class GitHubClient:
             if response.status_code == 404:
                 return None
             if response.status_code == 401:
-                logger.warning(
-                    "GitHub: unauthorized access to %s (401)",
-                    repo,
-                )
-                return None
+                raise AuthenticationError(f"GitHub token invalid or expired while accessing {repo}")
             if response.status_code == 403:
-                logger.warning("GitHub: access denied to %s (403)", repo)
-                return None
+                raise AuthenticationError(f"GitHub token insufficient permissions to access {repo}")
             response.raise_for_status()
             data = response.json()
-            return str(data.get("tag_name"))
+            tag = data.get("tag_name")
+            return str(tag) if tag else None
         except requests.RequestException as exc:
             raise NetworkError(f"Error fetching release tag for {repo}: {exc}") from exc
 
@@ -124,7 +124,12 @@ class GitHubClient:
             repo: Repository in ``owner/name`` format.
 
         Returns:
-            The tag name string, or None on any error.
+            The tag name string, or None when the repository has no tags.
+
+        Raises:
+            ResolverError: If the repository is not found or not accessible.
+            AuthenticationError: If the token is rejected.
+            NetworkError: If the request fails.
         """
         url = f"{self.base_url}/repos/{repo}/tags"
         try:
@@ -134,21 +139,17 @@ class GitHubClient:
                 timeout=self.timeout,
             )
             if response.status_code == 404:
-                return None
+                raise ResolverError(f"GitHub repository {repo} not found or not accessible")
             if response.status_code == 401:
-                logger.warning(
-                    "GitHub: unauthorized access to %s (401)",
-                    repo,
-                )
-                return None
+                raise AuthenticationError(f"GitHub token invalid or expired while accessing {repo}")
             if response.status_code == 403:
-                logger.warning("GitHub: access denied to %s (403)", repo)
-                return None
+                raise AuthenticationError(f"GitHub token insufficient permissions to access {repo}")
             response.raise_for_status()
             data = response.json()
             if not data:
                 return None
-            return str(data[0].get("name"))
+            name = data[0].get("name")
+            return str(name) if name else None
         except requests.RequestException as exc:
             raise NetworkError(f"Error fetching tags for {repo}: {exc}") from exc
 
@@ -163,6 +164,11 @@ class GitHubClient:
 
         Returns:
             The tag name string, or None if unavailable.
+
+        Raises:
+            ResolverError: If the repository is not found or not accessible.
+            AuthenticationError: If the token is rejected.
+            NetworkError: If the request fails.
         """
         try:
             tag = self.latest_release_tag(repo)
@@ -174,7 +180,4 @@ class GitHubClient:
                 repo,
                 exc,
             )
-        try:
-            return self.latest_tag(repo)
-        except NetworkError:
-            return None
+        return self.latest_tag(repo)

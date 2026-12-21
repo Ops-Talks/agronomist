@@ -237,3 +237,30 @@ class TestLoadConfigEdgeCases:
 
             with pytest.raises(ConfigError, match="mapping"):
                 load_config("config.yaml", temp_dir)
+
+    def test_load_config_invalid_yaml_raises_config_error(self):
+        """Malformed YAML is reported as ConfigError."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_file = Path(temp_dir) / "config.yaml"
+            config_file.write_text("categories: [")
+
+            with pytest.raises(ConfigError, match="Failed to parse"):
+                load_config("config.yaml", temp_dir)
+
+    def test_load_config_invalid_json_raises_config_error(self):
+        """Malformed JSON is reported as ConfigError."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_file = Path(temp_dir) / "config.json"
+            config_file.write_text('{"categories": [')
+
+            with pytest.raises(ConfigError, match="Failed to parse"):
+                load_config("config.json", temp_dir)
+
+    def test_load_config_directory_raises_config_error(self):
+        """Unreadable config path is reported as ConfigError."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = Path(temp_dir) / "config.yaml"
+            config_path.mkdir()
+
+            with pytest.raises(ConfigError, match="Unable to read"):
+                load_config("config.yaml", temp_dir)

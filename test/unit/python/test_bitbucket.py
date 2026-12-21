@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agronomist.bitbucket import BitbucketClient
-from agronomist.exceptions import AuthenticationError, NetworkError
+from agronomist.exceptions import AuthenticationError, NetworkError, ResolverError
 
 
 class TestBitbucketClient:
@@ -125,40 +125,40 @@ class TestBitbucketClient:
         mock_get.assert_called_once()
 
     @patch("requests.Session.get")
-    def test_latest_tag_404_returns_none(self, mock_get):
-        """Test handling 404 response returns None."""
+    def test_latest_tag_404_raises_resolver_error(self, mock_get):
+        """Test handling 404 response raises ResolverError."""
         mock_response = MagicMock()
         mock_response.status_code = 404
         mock_get.return_value = mock_response
 
         client = BitbucketClient()
-        result = client.latest_tag("myworkspace", "missing")
 
-        assert result is None
+        with pytest.raises(ResolverError, match="not found"):
+            client.latest_tag("myworkspace", "missing")
 
     @patch("requests.Session.get")
     def test_latest_tag_401_returns_none(self, mock_get):
-        """Test handling 401 response returns None."""
+        """Test handling 401 response raises AuthenticationError."""
         mock_response = MagicMock()
         mock_response.status_code = 401
         mock_get.return_value = mock_response
 
         client = BitbucketClient()
-        result = client.latest_tag("myworkspace", "myrepo")
 
-        assert result is None
+        with pytest.raises(AuthenticationError, match="invalid"):
+            client.latest_tag("myworkspace", "myrepo")
 
     @patch("requests.Session.get")
     def test_latest_tag_403_returns_none(self, mock_get):
-        """Test handling 403 response returns None."""
+        """Test handling 403 response raises AuthenticationError."""
         mock_response = MagicMock()
         mock_response.status_code = 403
         mock_get.return_value = mock_response
 
         client = BitbucketClient()
-        result = client.latest_tag("myworkspace", "myrepo")
 
-        assert result is None
+        with pytest.raises(AuthenticationError, match="permissions"):
+            client.latest_tag("myworkspace", "myrepo")
 
     @patch("requests.Session.get")
     def test_latest_tag_empty_values_returns_none(self, mock_get):
@@ -214,20 +214,18 @@ class TestBitbucketClient:
         url_called = mock_get.call_args.args[0]
         assert "myworkspace/myrepo/refs/tags" in url_called
 
-    def test_latest_ref_invalid_url_returns_none(self):
-        """Test latest_ref returns None when URL lacks workspace/repo."""
+    def test_latest_ref_invalid_url_raises(self):
+        """Test latest_ref raises when URL lacks workspace/repo."""
         client = BitbucketClient()
-        result = client.latest_ref("https://bitbucket.org/onlyworkspace")
 
-        assert result is None
+        with pytest.raises(ResolverError, match="Invalid Bitbucket repository URL"):
+            client.latest_ref("https://bitbucket.org/onlyworkspace")
 
-    def test_latest_ref_exception_returns_none(self):
-        """Test latest_ref returns None on unexpected exception."""
+    def test_latest_ref_invalid_type_raises(self):
         client = BitbucketClient()
-        # Passing a non-string triggers exception inside urlparse usage
-        result = client.latest_ref(12345)  # type: ignore[arg-type]
 
-        assert result is None
+        with pytest.raises(ResolverError, match="Invalid Bitbucket repository URL"):
+            client.latest_ref(12345)  # type: ignore[arg-type]
 
     def test_detect_bitbucket_host_cloud(self):
         """Test detecting Bitbucket Cloud host."""
@@ -282,3 +280,10 @@ class TestBitbucketClient:
         assert BitbucketClient()._auth() is None
         assert BitbucketClient(token="t")._auth() is None
         assert BitbucketClient(username="u")._auth() is None
+
+    def test_latest_ref_malformed_url_raises(self):
+        """Test latest_ref wraps a urlparse ValueError as ResolverError."""
+        client = BitbucketClient()
+
+        with pytest.raises(ResolverError, match="Invalid Bitbucket repository URL"):
+            client.latest_ref("http://[::1")

@@ -8,12 +8,15 @@ version refs.
 from __future__ import annotations
 
 import fnmatch
+import logging
 import os
 import re
 from collections.abc import Iterable
 from urllib.parse import urlparse
 
 from .models import SourceRef
+
+logger = logging.getLogger(__name__)
 
 _SOURCE_RE = re.compile(r"source\s*=\s*(['\"])(?P<source>[^'\"]+)\1")
 
@@ -201,7 +204,8 @@ def scan_sources(
             try:
                 with open(full_path, encoding="utf-8", newline="") as handle:
                     content = handle.read()
-            except OSError:
+            except OSError as exc:
+                logger.warning("Failed to read %s, skipping: %s", rel_path, exc)
                 continue
 
             for match in _SOURCE_RE.finditer(content):

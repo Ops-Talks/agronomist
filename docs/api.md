@@ -93,6 +93,7 @@ The installed package version is available programmatically:
 
 ```python
 from agronomist import __version__
+
 print(__version__)  # e.g. "1.2.10"
 ```
 
