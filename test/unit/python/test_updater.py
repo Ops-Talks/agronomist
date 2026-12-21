@@ -2,6 +2,7 @@
 
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from agronomist.models import Replacement, UpdateEntry
 from agronomist.updater import apply_updates
@@ -211,3 +212,20 @@ class TestApplyUpdates:
             content = test_file.read_text()
             assert "ref=v1.1.0" in content
             assert "ref=v2.1.0" in content
+
+    def test_apply_updates_logs_unreadable_file(self, caplog):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            test_file = Path(temp_dir) / "main.tf"
+            test_file.write_text('source = "v1.0.0"')
+            updates = [
+                _mk_update(
+                    files=["main.tf"],
+                    replacements=[("v1.0.0", "v2.0.0")],
+                )
+            ]
+
+            with patch("builtins.open", side_effect=OSError("permission denied")):
+                result_files = apply_updates(temp_dir, updates)
+
+            assert result_files == []
+            assert "Failed to read main.tf, skipping: permission denied" in caplog.text

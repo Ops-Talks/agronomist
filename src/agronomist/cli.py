@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from . import __version__
 from .bitbucket import BitbucketClient
 from .config import load_config
-from .exceptions import AuthenticationError, ConfigError
+from .exceptions import AgronomistError, ConfigError
 from .git import GitClient
 from .github import GitHubClient
 from .gitlab import GitLabClient
@@ -29,6 +29,12 @@ from .scanner import _match_any, scan_sources
 from .updater import apply_updates
 
 logger = logging.getLogger(__name__)
+
+
+def _log_traceback(exc: Exception) -> None:
+    """Log an exception traceback only when DEBUG logging is active."""
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug("Traceback:", exc_info=exc)
 
 
 def _add_common_args(parser: argparse.ArgumentParser) -> None:
@@ -212,7 +218,7 @@ def _collect_updates(
     sources: list[SourceRef],
     category_rules: list,
     max_workers: int = 10,
-) -> list[UpdateEntry]:
+) -> tuple[list[UpdateEntry], dict[str, str]]:
     """Resolve latest refs and build the list of updates.
 
     Resolves each unique repository in parallel, then compares
@@ -226,8 +232,10 @@ def _collect_updates(
         max_workers: Thread pool size.
 
     Returns:
-        A list of UpdateEntry instances ready for reporting
-        or applying.
+        A ``(updates, failures)`` tuple. ``updates`` holds the
+        UpdateEntry instances ready for reporting or applying;
+        ``failures`` maps repository names to the reason their
+        latest ref could not be resolved.
     """
     unique_repos: dict[str, SourceRef] = {}
     for source in sources:
@@ -235,6 +243,7 @@ def _collect_updates(
             unique_repos[source.repo] = source
 
     by_repo: dict[str, str | None] = {}
+    failures: dict[str, str] = {}
     with concurrent.futures.ThreadPoolExecutor(
         max_workers=max_workers,
     ) as executor:
@@ -248,11 +257,14 @@ def _collect_updates(
             try:
                 by_repo[repo] = future.result()
             except Exception as exc:  # noqa: BLE001
+                reason = str(exc) or type(exc).__name__
+                failures[repo] = reason
                 logger.warning(
                     "Failed to resolve latest ref for %s: %s",
                     repo,
-                    exc,
+                    reason,
                 )
+                _log_traceback(exc)
                 by_repo[repo] = None
 
     updates: list[UpdateEntry] = []
@@ -285,7 +297,22 @@ def _collect_updates(
 
         updates.append(entry)
 
-    return updates
+    return updates, failures
+
+
+def _log_resolution_summary(
+    total_repos: int,
+    failures: dict[str, str],
+) -> None:
+    """Log a summary when one or more repositories failed to resolve."""
+    if not failures:
+        return
+    logger.error(
+        "Failed to resolve %d of %d repositories: %s",
+        len(failures),
+        total_repos,
+        ", ".join(sorted(failures)),
+    )
 
 
 def _print_category_summary(
@@ -366,79 +393,34 @@ def _validate_tokens(
     github_token: str | None,
     gitlab_token: str | None,
     bitbucket_token: str | None,
-) -> bool:
+) -> None:
     """Validate configured API tokens when requested.
 
-    Parameters:
-        args: Parsed CLI arguments.
-        github_client: GitHub API client.
-        gitlab_client: GitLab API client.
-        bitbucket_client: Bitbucket API client.
-        github_token: Resolved GitHub token (may be None).
-        gitlab_token: Resolved GitLab token (may be None).
-        bitbucket_token: Resolved Bitbucket token (may be None).
-
-    Returns:
-        True if validation passed or was skipped,
-        False if a token failed validation.
+    Raises:
+        AuthenticationError: When a configured token fails validation.
     """
     if not args.validate_token:
-        return True
+        return
 
     validated_any = False
     if github_token:
         validated_any = True
-        try:
-            github_client.validate_token()
-        except AuthenticationError:
-            logger.error("GitHub token validation failed")
-            return False
+        github_client.validate_token()
     if gitlab_token:
         validated_any = True
-        try:
-            gitlab_client.validate_token()
-        except AuthenticationError:
-            logger.error("GitLab token validation failed")
-            return False
+        gitlab_client.validate_token()
     if bitbucket_token:
         validated_any = True
-        try:
-            bitbucket_client.validate_token()
-        except AuthenticationError:
-            logger.error("Bitbucket token validation failed")
-            return False
+        bitbucket_client.validate_token()
     if validated_any:
         print("Tokens validated successfully.")
     else:
         print("No token provided. Token validation skipped.")
-    return True
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Entry point for the Agronomist CLI.
-
-    Orchestrates scanning, version resolution, optional
-    in-place updates, and report generation.
-
-    Parameters:
-        argv: Argument list; defaults to ``sys.argv[1:]``.
-
-    Returns:
-        Exit code (0 for success, 1 for failure).
-    """
-    args = _parse_args(argv or sys.argv[1:])
-
-    log_level = logging.DEBUG if args.verbose else (logging.WARNING if args.quiet else logging.INFO)
-    logging.basicConfig(
-        level=log_level,
-        format="%(levelname)s: %(message)s",
-    )
-
-    try:
-        config = load_config(args.config, args.root)
-    except ConfigError as exc:
-        logger.error("Configuration error: %s", exc)
-        return 1
+def _run(args: argparse.Namespace) -> int:
+    """Execute the parsed CLI command and return an exit code."""
+    config = load_config(args.config, args.root)
 
     sources = scan_sources(
         args.root,
@@ -459,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         bitbucket_token,
     ) = _create_clients(args)
 
-    if not _validate_tokens(
+    _validate_tokens(
         args,
         github_client,
         gitlab_client,
@@ -467,13 +449,33 @@ def main(argv: list[str] | None = None) -> int:
         github_token,
         gitlab_token,
         bitbucket_token,
-    ):
-        return 1
+    )
 
     base_host = urlparse(args.github_base_url).netloc
     github_hosts = {"github.com"}
     if base_host:
         github_hosts.add(base_host)
+
+    total_repos = len({source.repo for source in sources})
+
+    def _resolve_with_git_fallback(
+        source: SourceRef,
+        api_resolver: Callable[[], str | None],
+    ) -> str | None:
+        """Resolve via API, falling back to git on API error or missing ref."""
+        try:
+            ref = api_resolver()
+        except AgronomistError as exc:
+            logger.warning(
+                "API resolution failed for %s; falling back to git: %s",
+                source.repo,
+                exc,
+            )
+            _log_traceback(exc)
+        else:
+            if ref:
+                return ref
+        return git_client.latest_ref(source.repo_url)
 
     def _latest_ref(source: SourceRef) -> str | None:
         """Resolve latest ref using the configured strategy."""
@@ -482,16 +484,18 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.resolver == "github":
             if source.repo_host in github_hosts:
-                ref = github_client.latest_ref(source.repo)
-                if ref:
-                    return ref
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: github_client.latest_ref(source.repo),
+                )
             return git_client.latest_ref(source.repo_url)
 
         if args.resolver == "bitbucket":
             if bitbucket_host:
-                ref = bitbucket_client.latest_ref(source.repo_url)
-                if ref:
-                    return ref
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: bitbucket_client.latest_ref(source.repo_url),
+                )
             return git_client.latest_ref(source.repo_url)
 
         if args.resolver == "git":
@@ -499,27 +503,31 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.resolver == "auto":
             if gitlab_host:
-                ref = gitlab_client.latest_ref(source.repo_url)
-                if ref:
-                    return ref
-            elif bitbucket_host:
-                ref = bitbucket_client.latest_ref(source.repo_url)
-                if ref:
-                    return ref
-            elif source.repo_host in github_hosts:
-                ref = github_client.latest_ref(source.repo)
-                if ref:
-                    return ref
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: gitlab_client.latest_ref(source.repo_url),
+                )
+            if bitbucket_host:
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: bitbucket_client.latest_ref(source.repo_url),
+                )
+            if source.repo_host in github_hosts:
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: github_client.latest_ref(source.repo),
+                )
             return git_client.latest_ref(source.repo_url)
 
         return None
 
-    updates = _collect_updates(
+    updates, resolution_failures = _collect_updates(
         _latest_ref,
         sources,
         config.categories,
         max_workers=args.workers,
     )
+    _log_resolution_summary(total_repos, resolution_failures)
 
     if updates:
         report = None
@@ -548,4 +556,40 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("No updates found.")
 
-    return 0
+    return 1 if resolution_failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for the Agronomist CLI.
+
+    Orchestrates scanning, version resolution, optional
+    in-place updates, and report generation.
+
+    Parameters:
+        argv: Argument list; defaults to ``sys.argv[1:]``.
+
+    Returns:
+        Exit code (0 for success, 1 for failure).
+    """
+    args = _parse_args(argv or sys.argv[1:])
+
+    log_level = logging.DEBUG if args.verbose else (logging.WARNING if args.quiet else logging.INFO)
+    logging.basicConfig(
+        level=log_level,
+        format="%(levelname)s: %(message)s",
+    )
+
+    try:
+        return _run(args)
+    except ConfigError as exc:
+        logger.error("Configuration error: %s", exc)
+        _log_traceback(exc)
+        return 1
+    except AgronomistError as exc:
+        logger.error("Error: %s", exc)
+        _log_traceback(exc)
+        return 1
+    except Exception as exc:
+        logger.error("Unexpected error: %s", exc)
+        _log_traceback(exc)
+        return 1

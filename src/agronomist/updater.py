@@ -70,7 +70,8 @@ def apply_updates(
         try:
             with open(full_path, encoding="utf-8", newline="") as handle:
                 content = handle.read()
-        except OSError:
+        except OSError as exc:
+            logger.warning("Failed to read %s, skipping: %s", file_path, exc)
             continue
 
         new_content = content

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from agronomist.exceptions import AuthenticationError, NetworkError
+from agronomist.exceptions import AuthenticationError, NetworkError, ResolverError
 from agronomist.github import GitHubClient
 
 
@@ -61,9 +61,9 @@ class TestGitHubClient:
         mock_get.return_value = mock_response
 
         client = GitHubClient(base_url="https://api.github.com")
-        result = client.latest_release_tag("example/repo")
 
-        assert result is None
+        with pytest.raises(AuthenticationError, match="invalid"):
+            client.latest_release_tag("example/repo")
 
     @patch("requests.Session.get")
     def test_latest_release_tag_request_error(self, mock_get):
@@ -172,9 +172,9 @@ class TestGitHubClient:
         mock_get.return_value = mock_response
 
         client = GitHubClient(base_url="https://api.github.com")
-        result = client.latest_tag("example/repo")
 
-        assert result is None
+        with pytest.raises(AuthenticationError, match="permissions"):
+            client.latest_tag("example/repo")
 
     @patch("requests.Session.get")
     def test_latest_tag_request_error(self, mock_get):
@@ -268,6 +268,40 @@ class TestGitHubClient:
         mock_get.return_value = mock_response
 
         client = GitHubClient(base_url="https://api.github.com")
-        result = client.latest_release_tag("example/repo")
 
-        assert result is None
+        with pytest.raises(AuthenticationError, match="permissions"):
+            client.latest_release_tag("example/repo")
+
+    @patch("requests.Session.get")
+    def test_latest_tag_not_found_raises_resolver_error(self, mock_get):
+        mock_response = MagicMock()
+        mock_response.status_code = 404
+        mock_get.return_value = mock_response
+
+        client = GitHubClient(base_url="https://api.github.com")
+
+        with pytest.raises(ResolverError, match="not found"):
+            client.latest_tag("missing/repo")
+
+    @patch.object(GitHubClient, "latest_tag")
+    @patch.object(GitHubClient, "latest_release_tag")
+    def test_latest_ref_propagates_tag_network_error(self, mock_release, mock_tag):
+        mock_release.return_value = None
+        mock_tag.side_effect = NetworkError("API timeout")
+
+        client = GitHubClient(base_url="https://api.github.com")
+
+        with pytest.raises(NetworkError, match="API timeout"):
+            client.latest_ref("example/repo")
+
+    @patch("requests.Session.get")
+    def test_latest_tag_unauthorized(self, mock_get):
+        """Test latest_tag raises AuthenticationError on 401."""
+        mock_response = MagicMock()
+        mock_response.status_code = 401
+        mock_get.return_value = mock_response
+
+        client = GitHubClient(base_url="https://api.github.com")
+
+        with pytest.raises(AuthenticationError, match="invalid"):
+            client.latest_tag("example/repo")
