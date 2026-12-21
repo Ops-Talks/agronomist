@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from agronomist.exceptions import AuthenticationError, NetworkError
+from agronomist.exceptions import AuthenticationError, NetworkError, ResolverError
 from agronomist.gitlab import GitLabClient
 
 
@@ -49,9 +49,9 @@ class TestGitLabClient:
         mock_get.return_value = mock_response
 
         client = GitLabClient(base_url="https://gitlab.com")
-        result = client.latest_tag("nonexistent%2Fproject")
 
-        assert result is None
+        with pytest.raises(ResolverError, match="not found"):
+            client.latest_tag("nonexistent%2Fproject")
 
     @patch("requests.Session.get")
     def test_latest_tag_unauthorized(self, mock_get):
@@ -61,9 +61,9 @@ class TestGitLabClient:
         mock_get.return_value = mock_response
 
         client = GitLabClient(base_url="https://gitlab.com")
-        result = client.latest_tag("mygroup%2Fmyproject")
 
-        assert result is None
+        with pytest.raises(AuthenticationError, match="invalid"):
+            client.latest_tag("mygroup%2Fmyproject")
 
     @patch("requests.Session.get")
     def test_latest_tag_empty_response(self, mock_get):
@@ -195,9 +195,9 @@ class TestGitLabClient:
         mock_get.return_value = mock_response
 
         client = GitLabClient(base_url="https://gitlab.com")
-        result = client.latest_tag("mygroup%2Fmyproject")
 
-        assert result is None
+        with pytest.raises(AuthenticationError, match="permissions"):
+            client.latest_tag("mygroup%2Fmyproject")
 
     @patch("requests.Session.get")
     def test_latest_tag_request_exception(self, mock_get):
@@ -214,9 +214,9 @@ class TestGitLabClient:
     def test_latest_ref_invalid_url(self):
         """Test latest_ref with an invalid URL returns None."""
         client = GitLabClient(base_url="https://gitlab.com")
-        result = client.latest_ref("not-a-url")
 
-        assert result is None
+        with pytest.raises(ResolverError, match="Invalid GitLab repository URL"):
+            client.latest_ref("not-a-url")
 
     def test_headers_without_token(self):
         """Test _headers returns empty dict without token."""

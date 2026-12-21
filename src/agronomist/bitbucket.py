@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from .exceptions import AuthenticationError, NetworkError
+from .exceptions import AuthenticationError, NetworkError, ResolverError
 from .http import build_session
 
 logger = logging.getLogger(__name__)
@@ -139,12 +139,12 @@ class BitbucketClient:
             repo_slug: Repository slug within the workspace.
 
         Returns:
-            The tag name string, or None if the repository is not found,
-            access is unauthorized or forbidden, or the repository has
-            no tags.
+            The tag name string, or None when the repository has no tags.
 
         Raises:
-            NetworkError: When a request exception occurs.
+            ResolverError: If the repository is not found or not accessible.
+            AuthenticationError: If the token is rejected.
+            NetworkError: If the request fails.
         """
         url = f"{self.base_url}/repositories/{workspace}/{repo_slug}/refs/tags"
         try:
@@ -159,26 +159,13 @@ class BitbucketClient:
                 },  # type: ignore[arg-type]
             )
             if response.status_code == 404:
-                logger.warning(
-                    "Bitbucket: repository not found %s/%s (404)",
-                    workspace,
-                    repo_slug,
+                raise ResolverError(
+                    f"Bitbucket repository {workspace}/{repo_slug} not found or not accessible"
                 )
-                return None
             if response.status_code == 401:
-                logger.warning(
-                    "Bitbucket: unauthorized access to %s/%s (401)",
-                    workspace,
-                    repo_slug,
-                )
-                return None
+                raise AuthenticationError("Bitbucket token invalid or expired")
             if response.status_code == 403:
-                logger.warning(
-                    "Bitbucket: access denied to %s/%s (403)",
-                    workspace,
-                    repo_slug,
-                )
-                return None
+                raise AuthenticationError("Bitbucket token insufficient permissions")
             response.raise_for_status()
             data = response.json()
             values = data.get("values") or []
@@ -196,29 +183,33 @@ class BitbucketClient:
     def latest_ref(self, repo_url: str) -> str | None:
         """Return the latest tag for a Bitbucket repository URL.
 
-        Extracts the ``workspace`` and ``repo_slug`` from the URL
-        path and delegates to :meth:`latest_tag`.
-
         Parameters:
             repo_url: Full HTTPS URL to the Bitbucket repository.
 
         Returns:
-            The tag name string, or None if unavailable.
+            The tag name string, or None when the repository has no tags.
+
+        Raises:
+            ResolverError: If the URL is invalid or the repository is not accessible.
+            NetworkError: If the request fails.
         """
+        if not isinstance(repo_url, str):
+            raise ResolverError(f"Invalid Bitbucket repository URL: {repo_url!r}")
         try:
             parsed = urlparse(repo_url)
-            path = parsed.path.strip("/")
-            if path.endswith(".git"):
-                path = path[:-4]
-            segments = path.split("/")
-            if len(segments) < 2 or not segments[0] or not segments[1]:
-                logger.error(
-                    "Bitbucket: invalid repository URL (need workspace/repo): %s",
-                    repo_url,
-                )
-                return None
-            workspace, repo_slug = segments[0], segments[1]
-            return self.latest_tag(workspace, repo_slug)
-        except Exception as exc:
-            logger.error("Error processing repo_url for Bitbucket: %s", exc)
-            return None
+        except ValueError as exc:
+            raise ResolverError(f"Invalid Bitbucket repository URL: {repo_url}") from exc
+        path = parsed.path.strip("/")
+        if path.endswith(".git"):
+            path = path[:-4]
+        segments = path.split("/")
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or len(segments) < 2
+            or not segments[0]
+            or not segments[1]
+        ):
+            raise ResolverError(f"Invalid Bitbucket repository URL: {repo_url}")
+        workspace, repo_slug = segments[0], segments[1]
+        return self.latest_tag(workspace, repo_slug)
