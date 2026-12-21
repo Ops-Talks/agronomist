@@ -82,8 +82,10 @@ If these flags are omitted, Agronomist will only output its findings to `stdout`
 
 | Option | Description |
 |--------|-------------|
-| `--verbose`, `-v` | Enable `DEBUG`-level logging. Shows every HTTP request, git call, and resolution decision. |
+| `--verbose`, `-v` | Enable `DEBUG`-level logging. Shows every HTTP request, git call, resolution decision, and Python traceback for caught errors. |
 | `--quiet` | Suppress `INFO` output. Only warnings and errors are printed. Mutually exclusive with `--verbose`. |
+
+Error messages are printed without tracebacks by default. Use `--verbose` when you need a traceback to diagnose an unexpected failure.
 
 ## Resolution Strategies
 
@@ -131,8 +133,10 @@ The `--resolver` option determines how Agronomist queries for the latest module 
 
 ## Exit Codes
 
-- `0` - Success
-- `1` - Error (invalid token, scan failure, etc.)
+- `0` - Success, including runs that find no available updates.
+- `1` - Error: invalid configuration, token validation failure, unexpected execution failure, or one or more repositories that could not be resolved.
+
+Resolution failures are logged per repository with the repository name and reason, followed by a summary such as `Failed to resolve 1 of 2 repositories: org/repo`. Reports and updates for successfully resolved repositories are still written or applied before the command exits with `1`. API resolver failures that successfully fall back to the `git` resolver are logged as warnings but do not fail the run.
 
 ## Examples
 

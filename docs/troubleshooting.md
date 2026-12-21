@@ -40,4 +40,6 @@ For self-hosted GitLab instances, set `--gitlab-base-url` to your instance URL a
 
 - **git resolver**: Requires Git installed and network access to repositories.
 - **github/gitlab resolvers**: Require valid tokens and API access.
-- **auto resolver**: Falls back to git if API resolvers fail. Check logs for details.
+- **auto resolver**: Falls back to git if API resolvers fail. Check warnings for the fallback reason.
+- The command exits `1` if any repository cannot be resolved. Failed repositories are logged with a reason and listed in a final resolution summary.
+- Use `--verbose` to include Python tracebacks for caught errors.

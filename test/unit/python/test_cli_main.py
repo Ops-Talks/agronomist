@@ -5,8 +5,6 @@ from __future__ import annotations
 import logging
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from agronomist.cli import _categorize, _collect_updates, _print_category_summary, main
 from agronomist.config import Blacklist, CategoryRule, Config
 from agronomist.exceptions import AuthenticationError, ConfigError, ResolverError
