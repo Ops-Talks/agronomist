@@ -115,11 +115,20 @@ def load_config(path: str, root: str) -> Config:
     if not os.path.exists(full_path):
         return empty
 
-    with open(full_path, encoding="utf-8") as handle:
-        if full_path.endswith(".json"):
-            data = json.load(handle)
-        else:
-            data = yaml.safe_load(handle) or {}
+    try:
+        with open(full_path, encoding="utf-8") as handle:
+            if full_path.endswith(".json"):
+                data = json.load(handle)
+            else:
+                data = yaml.safe_load(handle) or {}
+    except OSError as exc:
+        raise ConfigError(
+            f"Unable to read configuration file {full_path}: {exc}"
+        ) from exc
+    except (json.JSONDecodeError, yaml.YAMLError, UnicodeError) as exc:
+        raise ConfigError(
+            f"Failed to parse configuration file {full_path}: {exc}"
+        ) from exc
 
     if not isinstance(data, dict):
         raise ConfigError(
