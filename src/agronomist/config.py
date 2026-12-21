@@ -122,13 +122,9 @@ def load_config(path: str, root: str) -> Config:
             else:
                 data = yaml.safe_load(handle) or {}
     except OSError as exc:
-        raise ConfigError(
-            f"Unable to read configuration file {full_path}: {exc}"
-        ) from exc
+        raise ConfigError(f"Unable to read configuration file {full_path}: {exc}") from exc
     except (json.JSONDecodeError, yaml.YAMLError, UnicodeError) as exc:
-        raise ConfigError(
-            f"Failed to parse configuration file {full_path}: {exc}"
-        ) from exc
+        raise ConfigError(f"Failed to parse configuration file {full_path}: {exc}") from exc
 
     if not isinstance(data, dict):
         raise ConfigError(

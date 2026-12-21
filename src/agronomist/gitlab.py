@@ -139,9 +139,7 @@ class GitLabClient:
                 },  # type: ignore[arg-type]
             )
             if response.status_code == 404:
-                raise ResolverError(
-                    f"GitLab project {project_id} not found or not accessible"
-                )
+                raise ResolverError(f"GitLab project {project_id} not found or not accessible")
             if response.status_code == 401:
                 raise AuthenticationError("GitLab token invalid or expired")
             if response.status_code == 403:

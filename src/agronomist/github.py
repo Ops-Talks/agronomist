@@ -107,13 +107,9 @@ class GitHubClient:
             if response.status_code == 404:
                 return None
             if response.status_code == 401:
-                raise AuthenticationError(
-                    f"GitHub token invalid or expired while accessing {repo}"
-                )
+                raise AuthenticationError(f"GitHub token invalid or expired while accessing {repo}")
             if response.status_code == 403:
-                raise AuthenticationError(
-                    f"GitHub token insufficient permissions to access {repo}"
-                )
+                raise AuthenticationError(f"GitHub token insufficient permissions to access {repo}")
             response.raise_for_status()
             data = response.json()
             tag = data.get("tag_name")
@@ -147,9 +143,7 @@ class GitHubClient:
             if response.status_code == 401:
                 raise AuthenticationError(f"GitHub token invalid or expired while accessing {repo}")
             if response.status_code == 403:
-                raise AuthenticationError(
-                    f"GitHub token insufficient permissions to access {repo}"
-                )
+                raise AuthenticationError(f"GitHub token insufficient permissions to access {repo}")
             response.raise_for_status()
             data = response.json()
             if not data:

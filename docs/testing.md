@@ -74,6 +74,7 @@ Example test:
 ```python
 from agronomist.scanner import _parse_git_source
 
+
 def test_parse_git_source_with_module():
     source = "git::https://github.com/org/repo.git//modules/vpc?ref=v1.2.3"
     ref = _parse_git_source(source)
