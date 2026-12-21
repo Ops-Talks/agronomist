@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from . import __version__
 from .bitbucket import BitbucketClient
 from .config import load_config
-from .exceptions import AuthenticationError, ConfigError
+from .exceptions import AgronomistError, ConfigError
 from .git import GitClient
 from .github import GitHubClient
 from .gitlab import GitLabClient
@@ -29,6 +29,12 @@ from .scanner import _match_any, scan_sources
 from .updater import apply_updates
 
 logger = logging.getLogger(__name__)
+
+
+def _log_traceback(exc: Exception) -> None:
+    """Log an exception traceback only when DEBUG logging is active."""
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug("Traceback:", exc_info=exc)
 
 
 def _add_common_args(parser: argparse.ArgumentParser) -> None:
@@ -366,79 +372,34 @@ def _validate_tokens(
     github_token: str | None,
     gitlab_token: str | None,
     bitbucket_token: str | None,
-) -> bool:
+) -> None:
     """Validate configured API tokens when requested.
 
-    Parameters:
-        args: Parsed CLI arguments.
-        github_client: GitHub API client.
-        gitlab_client: GitLab API client.
-        bitbucket_client: Bitbucket API client.
-        github_token: Resolved GitHub token (may be None).
-        gitlab_token: Resolved GitLab token (may be None).
-        bitbucket_token: Resolved Bitbucket token (may be None).
-
-    Returns:
-        True if validation passed or was skipped,
-        False if a token failed validation.
+    Raises:
+        AuthenticationError: When a configured token fails validation.
     """
     if not args.validate_token:
-        return True
+        return
 
     validated_any = False
     if github_token:
         validated_any = True
-        try:
-            github_client.validate_token()
-        except AuthenticationError:
-            logger.error("GitHub token validation failed")
-            return False
+        github_client.validate_token()
     if gitlab_token:
         validated_any = True
-        try:
-            gitlab_client.validate_token()
-        except AuthenticationError:
-            logger.error("GitLab token validation failed")
-            return False
+        gitlab_client.validate_token()
     if bitbucket_token:
         validated_any = True
-        try:
-            bitbucket_client.validate_token()
-        except AuthenticationError:
-            logger.error("Bitbucket token validation failed")
-            return False
+        bitbucket_client.validate_token()
     if validated_any:
         print("Tokens validated successfully.")
     else:
         print("No token provided. Token validation skipped.")
-    return True
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Entry point for the Agronomist CLI.
-
-    Orchestrates scanning, version resolution, optional
-    in-place updates, and report generation.
-
-    Parameters:
-        argv: Argument list; defaults to ``sys.argv[1:]``.
-
-    Returns:
-        Exit code (0 for success, 1 for failure).
-    """
-    args = _parse_args(argv or sys.argv[1:])
-
-    log_level = logging.DEBUG if args.verbose else (logging.WARNING if args.quiet else logging.INFO)
-    logging.basicConfig(
-        level=log_level,
-        format="%(levelname)s: %(message)s",
-    )
-
-    try:
-        config = load_config(args.config, args.root)
-    except ConfigError as exc:
-        logger.error("Configuration error: %s", exc)
-        return 1
+def _run(args: argparse.Namespace) -> int:
+    """Execute the parsed CLI command and return an exit code."""
+    config = load_config(args.config, args.root)
 
     sources = scan_sources(
         args.root,
@@ -459,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         bitbucket_token,
     ) = _create_clients(args)
 
-    if not _validate_tokens(
+    _validate_tokens(
         args,
         github_client,
         gitlab_client,
@@ -467,8 +428,7 @@ def main(argv: list[str] | None = None) -> int:
         github_token,
         gitlab_token,
         bitbucket_token,
-    ):
-        return 1
+    )
 
     base_host = urlparse(args.github_base_url).netloc
     github_hosts = {"github.com"}
@@ -549,3 +509,39 @@ def main(argv: list[str] | None = None) -> int:
         print("No updates found.")
 
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for the Agronomist CLI.
+
+    Orchestrates scanning, version resolution, optional
+    in-place updates, and report generation.
+
+    Parameters:
+        argv: Argument list; defaults to ``sys.argv[1:]``.
+
+    Returns:
+        Exit code (0 for success, 1 for failure).
+    """
+    args = _parse_args(argv or sys.argv[1:])
+
+    log_level = logging.DEBUG if args.verbose else (logging.WARNING if args.quiet else logging.INFO)
+    logging.basicConfig(
+        level=log_level,
+        format="%(levelname)s: %(message)s",
+    )
+
+    try:
+        return _run(args)
+    except ConfigError as exc:
+        logger.error("Configuration error: %s", exc)
+        _log_traceback(exc)
+        return 1
+    except AgronomistError as exc:
+        logger.error("Error: %s", exc)
+        _log_traceback(exc)
+        return 1
+    except Exception as exc:
+        logger.error("Unexpected error: %s", exc)
+        _log_traceback(exc)
+        return 1

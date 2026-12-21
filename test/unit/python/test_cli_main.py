@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from agronomist.cli import _categorize, _collect_updates, _print_category_summary, main
 from agronomist.config import Blacklist, CategoryRule, Config
-from agronomist.exceptions import AuthenticationError
+from agronomist.exceptions import AuthenticationError, ConfigError, ResolverError
 from agronomist.models import SourceRef, UpdateEntry
 
 
@@ -165,6 +168,51 @@ class TestCliHelpers:
         assert out == ""
 
 
+class TestCliErrorHandling:
+    def _config(self) -> Config:
+        return Config(categories=[], blacklist=Blacklist(repos=[], modules=[], files=[]))
+
+    def test_main_config_error_returns_one_with_clean_message(self, caplog):
+        with patch("agronomist.cli.load_config", side_effect=ConfigError("bad config")):
+            result = main(["report"])
+
+        assert result == 1
+        assert "Configuration error: bad config" in caplog.text
+        assert "Traceback (most recent call last)" not in caplog.text
+
+    def test_main_agronomist_error_returns_one_with_clean_message(self, caplog):
+        with (
+            patch("agronomist.cli.load_config", return_value=self._config()),
+            patch(
+                "agronomist.cli.scan_sources",
+                side_effect=ResolverError("scan failed"),
+            ),
+        ):
+            result = main(["report"])
+
+        assert result == 1
+        assert "Error: scan failed" in caplog.text
+        assert "Traceback (most recent call last)" not in caplog.text
+
+    def test_main_unexpected_error_hides_traceback_without_verbose(self, caplog):
+        with patch("agronomist.cli.load_config", side_effect=RuntimeError("boom")):
+            result = main(["report"])
+
+        assert result == 1
+        assert "Unexpected error: boom" in caplog.text
+        assert "Traceback (most recent call last)" not in caplog.text
+
+    def test_main_unexpected_error_shows_traceback_with_verbose(self, caplog):
+        caplog.set_level(logging.DEBUG, logger="agronomist.cli")
+
+        with patch("agronomist.cli.load_config", side_effect=RuntimeError("boom")):
+            result = main(["report", "--verbose"])
+
+        assert result == 1
+        assert "Unexpected error: boom" in caplog.text
+        assert "Traceback (most recent call last)" in caplog.text
+
+
 class TestCliMain:
     def _config(self) -> Config:
         return Config(categories=[], blacklist=Blacklist(repos=[], modules=[], files=[]))
@@ -215,6 +263,7 @@ class TestCliMain:
         mock_gh_cls,
         _mock_gl_cls,
         _mock_git_cls,
+        caplog,
     ):
         mock_load_config.return_value = self._config()
         mock_scan_sources.return_value = []
@@ -229,6 +278,7 @@ class TestCliMain:
 
         assert result == 1
         gh_client.validate_token.assert_called_once()
+        assert "GitHub token invalid or expired" in caplog.text
 
     @patch("agronomist.cli.GitClient")
     @patch("agronomist.cli.GitLabClient")
