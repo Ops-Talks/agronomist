@@ -9,11 +9,46 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [2.0.0] -- 2026-12-21
+
+### Changed
+
+- **BREAKING**: Raised minimum supported Python version from 3.10 to 3.11.
+- Updated Ruff and mypy targets to Python 3.11.
+- Updated GitHub Actions: `actions/checkout` v7, `actions/setup-python` v7, `codecov/codecov-action` v7, and `gitleaks/gitleaks-action` v3.
+- Updated development toolchain: `ruff` 0.17.8, `mypy` 2.5.0, `pytest` 9.2.0, `pytest-benchmark` 5.3.1, `pre-commit` 4.6.2, and `zensical` 0.1.7.
+- Updated `src/agronomist/report.py` to use the `datetime.UTC` alias.
+- Updated documentation for Python 3.11+.
+- Re-enabled CodeQL and Gitleaks workflows after inactivity disablement.
+
+### Security
+
+- Updated runtime dependencies with security fixes:
+  - `certifi` 2026.10.18
+  - `idna` 3.15
+  - `urllib3` 2.8.0
+  - `filelock` 4.7.0
+- Updated development dependencies with security fixes:
+  - `pymdown-extensions` 11.0.1
+  - `virtualenv` 21.14.13
+- Updated type stubs and transitive dependencies.
+- Resolved all tracked Dependabot alerts: 0 open at release.
+
+---
+
+## [1.3.0] -- 2026-05-22
+
 ### Added
 
 - Bitbucket Cloud support: new `bitbucket` resolver, `--bitbucket-token`, `--bitbucket-username`, `--bitbucket-base-url` flags, `BITBUCKET_TOKEN` env var
 - `examples/bitbucket-pipelines.yml` template and `examples/bitbucket/create_pr.sh` helper
 - Documentation: `docs/bitbucket-pipelines.md`
+
+---
+
+## [1.2.14] -- 2026-04-29
 
 ### Security
 
@@ -269,6 +304,10 @@ _Initial public release. Bumped from pre-release version 0.6.2._
 - GitHub Actions workflow for automated releases on tag push.
 - MkDocs-based documentation site.
 
+[2.0.0]: https://github.com/Ops-Talks/agronomist/compare/v1.3.0...v2.0.0
+[1.3.0]: https://github.com/Ops-Talks/agronomist/compare/v1.2.14...v1.3.0
+[1.2.14]: https://github.com/Ops-Talks/agronomist/compare/v1.2.13...v1.2.14
+[1.2.9]: https://github.com/Ops-Talks/agronomist/compare/v1.2.8...v1.2.9
 [1.2.3]: https://github.com/Ops-Talks/agronomist/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/Ops-Talks/agronomist/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/Ops-Talks/agronomist/compare/v1.2.0...v1.2.1
