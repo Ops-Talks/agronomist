@@ -6,7 +6,7 @@ If you want to contribute to or develop Agronomist itself, see [Development](dev
 
 ## Requirements
 
-- Python 3.10 or newer
+- Python 3.11 or newer
 - Git installed and available on your `PATH` (used by the default `git` resolver)
 - A GitHub token is recommended when using `--resolver github` to avoid API rate limits (`GITHUB_TOKEN` environment variable or `--github-token` flag)
 - A GitLab token is required for private GitLab repositories when using `--resolver auto` (`GITLAB_TOKEN` environment variable or `--gitlab-token` flag)

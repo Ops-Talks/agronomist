@@ -21,7 +21,7 @@ Agronomist uses `git ls-remote`. Install Git and ensure it is on your PATH.
 
 ## Pre-commit Python version errors
 
-If pre-commit cannot find `python3.10`, install it or set:
+If pre-commit cannot find `python3.11`, install it or set:
 
 ```yaml
 default_language_version:

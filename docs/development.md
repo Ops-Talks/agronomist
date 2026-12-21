@@ -8,7 +8,7 @@ If you are looking for usage instructions as an end user, see [Getting Started](
 
 Before setting up the development environment, ensure you have:
 
-- **Python 3.10+** - Required by project (`pyproject.toml`)
+- **Python 3.11+** - Required by project (`pyproject.toml`)
 - **Poetry** - Dependency and environment manager (https://python-poetry.org/)
 - **Git** - Version control and required for git resolver testing
 - **Docker** (optional) - For containerized builds using `make build-docker`
@@ -99,7 +99,7 @@ Tool settings are configured in `pyproject.toml`:
 ```toml
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 ```
 
 ### Manual Commands
@@ -354,8 +354,8 @@ agronomist/
   fitting comfortably in side-by-side diffs and modern editor layouts.  Both ``ruff``
   and the project formatter enforce this limit.
 - **Imports**: Organized via ruff (auto-formatted)
-- **Python version**: 3.10+
-- **Type hints**: Encouraged (Python 3.10+ supports modern syntax)
+- **Python version**: 3.11+
+- **Type hints**: Encouraged (Python 3.11+ supports modern syntax)
 
 ## Contributing
 
