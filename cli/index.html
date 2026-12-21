@@ -1769,7 +1769,7 @@
 <tbody>
 <tr>
 <td><code>--verbose</code>, <code>-v</code></td>
-<td>Enable <code>DEBUG</code>-level logging. Shows every HTTP request, git call, and resolution decision.</td>
+<td>Enable <code>DEBUG</code>-level logging. Shows every HTTP request, git call, resolution decision, and Python traceback for caught errors.</td>
 </tr>
 <tr>
 <td><code>--quiet</code></td>
@@ -1777,6 +1777,7 @@
 </tr>
 </tbody>
 </table>
+<p>Error messages are printed without tracebacks by default. Use <code>--verbose</code> when you need a traceback to diagnose an unexpected failure.</p>
 <h2 id="resolution-strategies">Resolution Strategies<a class="headerlink" href="#resolution-strategies" title="Permanent link">&para;</a></h2>
 <p>The <code>--resolver</code> option determines how Agronomist queries for the latest module version:</p>
 <h3 id="git-default"><code>git</code> (default)<a class="headerlink" href="#git-default" title="Permanent link">&para;</a></h3>
@@ -1822,9 +1823,10 @@
 </blockquote>
 <h2 id="exit-codes">Exit Codes<a class="headerlink" href="#exit-codes" title="Permanent link">&para;</a></h2>
 <ul>
-<li><code>0</code> - Success</li>
-<li><code>1</code> - Error (invalid token, scan failure, etc.)</li>
+<li><code>0</code> - Success, including runs that find no available updates.</li>
+<li><code>1</code> - Error: invalid configuration, token validation failure, unexpected execution failure, or one or more repositories that could not be resolved.</li>
 </ul>
+<p>Resolution failures are logged per repository with the repository name and reason, followed by a summary such as <code>Failed to resolve 1 of 2 repositories: org/repo</code>. Reports and updates for successfully resolved repositories are still written or applied before the command exits with <code>1</code>. API resolver failures that successfully fall back to the <code>git</code> resolver are logged as warnings but do not fail the run.</p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h2>
 <h3 id="basic-report-generation">Basic Report Generation<a class="headerlink" href="#basic-report-generation" title="Permanent link">&para;</a></h3>
 <div class="language-sh highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Generate report for current directory</span>
