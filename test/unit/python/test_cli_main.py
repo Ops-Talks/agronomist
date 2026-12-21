@@ -70,8 +70,9 @@ class TestCliHelpers:
             ref="v1.0.0",
         )
 
-        updates = _collect_updates(lambda _s: "v1.0.0", [source], [])
+        updates, failures = _collect_updates(lambda _s: "v1.0.0", [source], [])
         assert updates == []
+        assert failures == {}
 
     def test_collect_updates_deduplicates_latest_lookup_by_repo(self):
         source1 = _mk_source(
@@ -95,11 +96,12 @@ class TestCliHelpers:
             calls.append("called")
             return "v2.0.0"
 
-        updates = _collect_updates(latest_ref_fn, [source1, source2], [])
+        updates, failures = _collect_updates(latest_ref_fn, [source1, source2], [])
         assert len(calls) == 1
         assert len(updates) == 2
         assert updates[0].module == "root@a.tf"
         assert updates[1].module == "root@b.tf"
+        assert failures == {}
 
     def test_collect_updates_applies_category(self):
         source = _mk_source(
@@ -113,8 +115,9 @@ class TestCliHelpers:
             CategoryRule(name="aws", repo_patterns=["terraform-aws-modules/*"], module_patterns=[])
         ]
 
-        updates = _collect_updates(lambda _s: "v2.0.0", [source], rules)
+        updates, failures = _collect_updates(lambda _s: "v2.0.0", [source], rules)
         assert updates[0].category == "aws"
+        assert failures == {}
 
     def test_print_category_summary_with_updates(self, capsys):
         _print_category_summary(
@@ -508,8 +511,8 @@ class TestCliMain:
         gh_client.latest_ref.assert_called_once()
         git_client.latest_ref.assert_called_once()
 
-    def test_collect_updates_handles_resolver_exception(self):
-        """Test that _collect_updates logs and skips on exception."""
+    def test_collect_updates_handles_resolver_exception(self, caplog):
+        """Resolution exceptions are collected and logged with repo and reason."""
         source = _mk_source(
             repo="org/repo",
             repo_url="https://github.com/org/repo.git",
@@ -520,8 +523,95 @@ class TestCliMain:
         def exploding_fn(_s: SourceRef) -> str | None:
             raise RuntimeError("API timeout")
 
-        updates = _collect_updates(exploding_fn, [source], [])
+        updates, failures = _collect_updates(exploding_fn, [source], [])
         assert updates == []
+        assert failures == {"org/repo": "API timeout"}
+        assert "Failed to resolve latest ref for org/repo: API timeout" in caplog.text
+
+    @patch("agronomist.cli.GitClient")
+    @patch("agronomist.cli.GitLabClient")
+    @patch("agronomist.cli.GitHubClient")
+    @patch("agronomist.cli.scan_sources")
+    @patch("agronomist.cli.load_config")
+    def test_main_api_failure_falls_back_to_git(
+        self,
+        mock_load_config,
+        mock_scan_sources,
+        mock_gh_cls,
+        mock_gl_cls,
+        mock_git_cls,
+        caplog,
+    ):
+        mock_load_config.return_value = self._config()
+        source = _mk_source(
+            repo="org/repo",
+            repo_url="https://github.com/org/repo.git",
+            repo_host="github.com",
+            ref="v1.0.0",
+        )
+        mock_scan_sources.return_value = [source]
+
+        gh_client = MagicMock()
+        gh_client.latest_ref.side_effect = AuthenticationError("GitHub token invalid")
+        mock_gh_cls.return_value = gh_client
+
+        gl_client = MagicMock()
+        mock_gl_cls.return_value = gl_client
+        mock_gl_cls.detect_gitlab_host.return_value = None
+
+        git_client = MagicMock()
+        git_client.latest_ref.return_value = "v2.0.0"
+        mock_git_cls.return_value = git_client
+
+        result = main(["report", "--resolver", "auto"])
+
+        assert result == 0
+        assert "API resolution failed for org/repo" in caplog.text
+        assert "falling back to git" in caplog.text
+        assert "GitHub token invalid" in caplog.text
+
+    @patch("agronomist.cli.GitClient")
+    @patch("agronomist.cli.scan_sources")
+    @patch("agronomist.cli.load_config")
+    def test_main_partial_resolution_failure_returns_one(
+        self,
+        mock_load_config,
+        mock_scan_sources,
+        mock_git_cls,
+        caplog,
+    ):
+        mock_load_config.return_value = self._config()
+        good = _mk_source(
+            repo="org/good",
+            repo_url="https://github.com/org/good.git",
+            repo_host="github.com",
+            ref="v1.0.0",
+            file_path="good.tf",
+        )
+        broken = _mk_source(
+            repo="org/broken",
+            repo_url="https://github.com/org/broken.git",
+            repo_host="github.com",
+            ref="v1.0.0",
+            file_path="broken.tf",
+        )
+        mock_scan_sources.return_value = [good, broken]
+
+        git_client = MagicMock()
+
+        def latest_ref(repo_url: str) -> str:
+            if "/broken.git" in repo_url:
+                raise ResolverError("repository not found")
+            return "v2.0.0"
+
+        git_client.latest_ref.side_effect = latest_ref
+        mock_git_cls.return_value = git_client
+
+        result = main(["report"])
+
+        assert result == 1
+        assert "Failed to resolve latest ref for org/broken: repository not found" in caplog.text
+        assert "Failed to resolve 1 of 2 repositories: org/broken" in caplog.text
 
     @patch("agronomist.cli.GitClient")
     @patch("agronomist.cli.GitLabClient")

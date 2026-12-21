@@ -218,7 +218,7 @@ def _collect_updates(
     sources: list[SourceRef],
     category_rules: list,
     max_workers: int = 10,
-) -> list[UpdateEntry]:
+) -> tuple[list[UpdateEntry], dict[str, str]]:
     """Resolve latest refs and build the list of updates.
 
     Resolves each unique repository in parallel, then compares
@@ -232,8 +232,10 @@ def _collect_updates(
         max_workers: Thread pool size.
 
     Returns:
-        A list of UpdateEntry instances ready for reporting
-        or applying.
+        A ``(updates, failures)`` tuple. ``updates`` holds the
+        UpdateEntry instances ready for reporting or applying;
+        ``failures`` maps repository names to the reason their
+        latest ref could not be resolved.
     """
     unique_repos: dict[str, SourceRef] = {}
     for source in sources:
@@ -241,6 +243,7 @@ def _collect_updates(
             unique_repos[source.repo] = source
 
     by_repo: dict[str, str | None] = {}
+    failures: dict[str, str] = {}
     with concurrent.futures.ThreadPoolExecutor(
         max_workers=max_workers,
     ) as executor:
@@ -254,11 +257,14 @@ def _collect_updates(
             try:
                 by_repo[repo] = future.result()
             except Exception as exc:  # noqa: BLE001
+                reason = str(exc) or type(exc).__name__
+                failures[repo] = reason
                 logger.warning(
                     "Failed to resolve latest ref for %s: %s",
                     repo,
-                    exc,
+                    reason,
                 )
+                _log_traceback(exc)
                 by_repo[repo] = None
 
     updates: list[UpdateEntry] = []
@@ -291,7 +297,22 @@ def _collect_updates(
 
         updates.append(entry)
 
-    return updates
+    return updates, failures
+
+
+def _log_resolution_summary(
+    total_repos: int,
+    failures: dict[str, str],
+) -> None:
+    """Log a summary when one or more repositories failed to resolve."""
+    if not failures:
+        return
+    logger.error(
+        "Failed to resolve %d of %d repositories: %s",
+        len(failures),
+        total_repos,
+        ", ".join(sorted(failures)),
+    )
 
 
 def _print_category_summary(
@@ -435,6 +456,27 @@ def _run(args: argparse.Namespace) -> int:
     if base_host:
         github_hosts.add(base_host)
 
+    total_repos = len({source.repo for source in sources})
+
+    def _resolve_with_git_fallback(
+        source: SourceRef,
+        api_resolver: Callable[[], str | None],
+    ) -> str | None:
+        """Resolve via API, falling back to git on API error or missing ref."""
+        try:
+            ref = api_resolver()
+        except AgronomistError as exc:
+            logger.warning(
+                "API resolution failed for %s; falling back to git: %s",
+                source.repo,
+                exc,
+            )
+            _log_traceback(exc)
+        else:
+            if ref:
+                return ref
+        return git_client.latest_ref(source.repo_url)
+
     def _latest_ref(source: SourceRef) -> str | None:
         """Resolve latest ref using the configured strategy."""
         gitlab_host = GitLabClient.detect_gitlab_host(source.repo_url)
@@ -442,16 +484,18 @@ def _run(args: argparse.Namespace) -> int:
 
         if args.resolver == "github":
             if source.repo_host in github_hosts:
-                ref = github_client.latest_ref(source.repo)
-                if ref:
-                    return ref
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: github_client.latest_ref(source.repo),
+                )
             return git_client.latest_ref(source.repo_url)
 
         if args.resolver == "bitbucket":
             if bitbucket_host:
-                ref = bitbucket_client.latest_ref(source.repo_url)
-                if ref:
-                    return ref
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: bitbucket_client.latest_ref(source.repo_url),
+                )
             return git_client.latest_ref(source.repo_url)
 
         if args.resolver == "git":
@@ -459,27 +503,31 @@ def _run(args: argparse.Namespace) -> int:
 
         if args.resolver == "auto":
             if gitlab_host:
-                ref = gitlab_client.latest_ref(source.repo_url)
-                if ref:
-                    return ref
-            elif bitbucket_host:
-                ref = bitbucket_client.latest_ref(source.repo_url)
-                if ref:
-                    return ref
-            elif source.repo_host in github_hosts:
-                ref = github_client.latest_ref(source.repo)
-                if ref:
-                    return ref
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: gitlab_client.latest_ref(source.repo_url),
+                )
+            if bitbucket_host:
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: bitbucket_client.latest_ref(source.repo_url),
+                )
+            if source.repo_host in github_hosts:
+                return _resolve_with_git_fallback(
+                    source,
+                    lambda: github_client.latest_ref(source.repo),
+                )
             return git_client.latest_ref(source.repo_url)
 
         return None
 
-    updates = _collect_updates(
+    updates, resolution_failures = _collect_updates(
         _latest_ref,
         sources,
         config.categories,
         max_workers=args.workers,
     )
+    _log_resolution_summary(total_repos, resolution_failures)
 
     if updates:
         report = None
@@ -508,7 +556,7 @@ def _run(args: argparse.Namespace) -> int:
     else:
         print("No updates found.")
 
-    return 0
+    return 1 if resolution_failures else 0
 
 
 def main(argv: list[str] | None = None) -> int:
