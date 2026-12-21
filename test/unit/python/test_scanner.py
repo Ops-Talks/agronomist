@@ -1,5 +1,8 @@
 """Tests for scanner module."""
 
+from pathlib import Path
+from unittest.mock import patch
+
 from agronomist.scanner import (
     _match_any,
     _parse_git_source,
@@ -259,3 +262,15 @@ class TestScanSources:
             assert hasattr(result, "file_path")
             assert hasattr(result, "raw")
             assert hasattr(result, "repo")
+
+    def test_scan_sources_logs_unreadable_file(self, temp_dir, caplog):
+        tf_file = Path(temp_dir) / "main.tf"
+        tf_file.write_text(
+            'module "test" { source = "git::https://github.com/org/repo.git?ref=v1" }'
+        )
+
+        with patch("builtins.open", side_effect=OSError("permission denied")):
+            results = scan_sources(temp_dir, include=["main.tf"])
+
+        assert results == []
+        assert "Failed to read main.tf, skipping: permission denied" in caplog.text
