@@ -280,3 +280,10 @@ class TestBitbucketClient:
         assert BitbucketClient()._auth() is None
         assert BitbucketClient(token="t")._auth() is None
         assert BitbucketClient(username="u")._auth() is None
+
+    def test_latest_ref_malformed_url_raises(self):
+        """Test latest_ref wraps a urlparse ValueError as ResolverError."""
+        client = BitbucketClient()
+
+        with pytest.raises(ResolverError, match="Invalid Bitbucket repository URL"):
+            client.latest_ref("http://[::1")

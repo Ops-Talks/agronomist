@@ -232,3 +232,17 @@ class TestGitLabClient:
 
         assert "PRIVATE-TOKEN" in headers
         assert headers["PRIVATE-TOKEN"] == "my-token"
+
+    def test_latest_ref_malformed_url_raises(self):
+        """Test latest_ref wraps a urlparse ValueError as ResolverError."""
+        client = GitLabClient(base_url="https://gitlab.com")
+
+        with pytest.raises(ResolverError, match="Invalid GitLab repository URL"):
+            client.latest_ref("http://[::1")
+
+    def test_latest_ref_non_string_raises(self):
+        """Test latest_ref rejects non-string input."""
+        client = GitLabClient(base_url="https://gitlab.com")
+
+        with pytest.raises(ResolverError, match="Invalid GitLab repository URL"):
+            client.latest_ref(12345)  # type: ignore[arg-type]

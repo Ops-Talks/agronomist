@@ -817,3 +817,95 @@ class TestCliBitbucket:
 
         assert result == 1
         bb_client.validate_token.assert_called_once()
+
+    @patch("agronomist.cli.GitClient")
+    @patch("agronomist.cli.GitLabClient")
+    @patch("agronomist.cli.GitHubClient")
+    @patch("agronomist.cli.scan_sources")
+    @patch("agronomist.cli.load_config")
+    def test_main_validate_token_success_prints(
+        self,
+        mock_load_config,
+        mock_scan_sources,
+        mock_gh_cls,
+        mock_gl_cls,
+        _mock_git_cls,
+        capsys,
+    ):
+        """Test --validate-token prints success when the token is valid."""
+        mock_load_config.return_value = self._config()
+        mock_scan_sources.return_value = []
+
+        gh_client = MagicMock()
+        gh_client.validate_token.return_value = True
+        mock_gh_cls.return_value = gh_client
+        mock_gl_cls.return_value = MagicMock()
+
+        result = main(["report", "--validate-token", "--github-token", "good"])
+
+        assert result == 0
+        gh_client.validate_token.assert_called_once()
+        assert "Tokens validated successfully." in capsys.readouterr().out
+
+    @patch("agronomist.cli.GitClient")
+    @patch("agronomist.cli.BitbucketClient")
+    @patch("agronomist.cli.scan_sources")
+    @patch("agronomist.cli.load_config")
+    def test_main_bitbucket_resolver_other_host_falls_back_to_git(
+        self,
+        mock_load_config,
+        mock_scan_sources,
+        mock_bb_cls,
+        mock_git_cls,
+    ):
+        """Test --resolver bitbucket uses git for non-Bitbucket hosts."""
+        mock_load_config.return_value = self._config()
+        source = _mk_source(
+            repo="org/repo",
+            repo_url="https://github.com/org/repo.git",
+            repo_host="github.com",
+            ref="v1.0.0",
+        )
+        mock_scan_sources.return_value = [source]
+        mock_bb_cls.detect_bitbucket_host.return_value = None
+
+        git_client = MagicMock()
+        git_client.latest_ref.return_value = "v2.0.0"
+        mock_git_cls.return_value = git_client
+
+        result = main(["report", "--resolver", "bitbucket"])
+
+        assert result == 0
+        git_client.latest_ref.assert_called_once()
+
+    @patch("agronomist.cli.GitClient")
+    @patch("agronomist.cli.BitbucketClient")
+    @patch("agronomist.cli.scan_sources")
+    @patch("agronomist.cli.load_config")
+    def test_main_auto_resolver_uses_bitbucket(
+        self,
+        mock_load_config,
+        mock_scan_sources,
+        mock_bb_cls,
+        mock_git_cls,
+    ):
+        """Test --resolver auto routes Bitbucket hosts to the Bitbucket API."""
+        mock_load_config.return_value = self._config()
+        source = _mk_source(
+            repo="ws/repo",
+            repo_url="https://bitbucket.org/ws/repo.git",
+            repo_host="bitbucket.org",
+            ref="v1.0.0",
+        )
+        mock_scan_sources.return_value = [source]
+        mock_bb_cls.detect_bitbucket_host.return_value = "https://bitbucket.org"
+
+        bb_client = MagicMock()
+        bb_client.latest_ref.return_value = "v2.0.0"
+        mock_bb_cls.return_value = bb_client
+        mock_git_cls.return_value = MagicMock()
+
+        result = main(["report", "--resolver", "auto"])
+
+        assert result == 0
+        bb_client.latest_ref.assert_called_once()

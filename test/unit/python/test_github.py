@@ -293,3 +293,15 @@ class TestGitHubClient:
 
         with pytest.raises(NetworkError, match="API timeout"):
             client.latest_ref("example/repo")
+
+    @patch("requests.Session.get")
+    def test_latest_tag_unauthorized(self, mock_get):
+        """Test latest_tag raises AuthenticationError on 401."""
+        mock_response = MagicMock()
+        mock_response.status_code = 401
+        mock_get.return_value = mock_response
+
+        client = GitHubClient(base_url="https://api.github.com")
+
+        with pytest.raises(AuthenticationError, match="invalid"):
+            client.latest_tag("example/repo")
