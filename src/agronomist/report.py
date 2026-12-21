@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .fileutil import atomic_write
 
@@ -23,7 +23,7 @@ def build_report(
         ``root``, and ``updates``.
     """
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "root": root,
         "updates": updates,
     }
